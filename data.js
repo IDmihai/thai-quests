@@ -137,7 +137,7 @@ const SHOP = [
   { id: 'bt', name: '30 min later bedtime, or a 30 min sleep-in', cost: 20 },
   { id: 'di', name: "Choose tonight's dinner place", cost: 25 },
   { id: 'be', name: 'Choose the beach or activity for a free half-day', cost: 30 },
-  { id: 've', name: 'Veto one plan item (max one per season)', cost: 50 },
+  { id: 've', name: 'Veto one plan item (max one per round)', cost: 50 },
 ];
 
 const ORES = [
@@ -186,5 +186,7 @@ const DROPS = {
   '2027-01-06': 'bk',
   '2027-01-07': 'lw pm ll',
 };
+// These need more than 3 days, so they stay open all season.
+for (const id of ['js', 'fb', 'rp', 'fe']) MISSIONS.find(m => m.id === id).keep = true;
 for (const [d, ids] of Object.entries(DROPS)) for (const id of ids.split(' ')) MISSIONS.find(m => m.id === id).day = d;
 if (MISSIONS.some(m => !m.day)) console.warn('Missing drop day', MISSIONS.filter(m => !m.day).map(m => m.id));

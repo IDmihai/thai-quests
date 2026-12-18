@@ -129,3 +129,7 @@ video{width:100%;border-radius:16px;background:#000}
 label.chk{display:flex;gap:10px;align-items:center;min-height:44px}
 label.chk input{width:22px;height:22px;flex:none}
 .new{display:inline-block;font-size:12px;font-weight:800;background:var(--accent);color:#fff;border-radius:99px;padding:1px 8px;margin-left:6px;vertical-align:2px}
+.intro{margin:12px 0 18px;padding-left:22px}
+.intro li{margin:0 0 14px}
+.intro b{display:block;font-size:17px}
+.intro span{color:var(--mute)}

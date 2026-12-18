@@ -72,12 +72,17 @@ const season = n => SEASONS[n - 1];
 const seasonForDate = d => d <= SEASONS[0].end ? 1 : 2;
 
 function chapterOpen(ch) { return (S.fam && S.fam.unlockAll) || today() >= CH[ch].open; }
-function visible(m) { return today() >= m.day || (S.fam && S.fam.unlockAll); }
-function isOpen(m) { return visible(m); }
+const addDays = (d, n) => { const [y, mo, dd] = d.split('-').map(Number); return ymd(new Date(y, mo - 1, dd + n)); };
+function closeOf(m) { const end = season(seasonOf(m)).end; if (m.keep) return end; const c = addDays(m.day, 2); return c < end ? c : end; }
+const freeMode = () => !!(S.fam && S.fam.unlockAll);
+function visible(m) { return today() >= m.day || freeMode(); }
+function expired(m) { return !freeMode() && today() > closeOf(m); }
+function isOpen(m) { return visible(m) && !expired(m); }
+const inTime = (m, e) => freeMode() || dateOfMin(e[2]) <= closeOf(m);
 
 function bountyFor(date) {
   const s = seasonForDate(date);
-  const pool = MISSIONS.filter(m => seasonOf(m) === s && !m.secret && m.r !== 'S' && !['guess', 'vote'].includes(m.type) && !m.auto && m.day <= date);
+  const pool = MISSIONS.filter(m => seasonOf(m) === s && !m.secret && m.r !== 'S' && !['guess', 'vote'].includes(m.type) && !m.auto && m.day <= date && date <= closeOf(m));
   if (!pool.length) return null;
   return pool[parseInt(fnv('bounty' + date), 36) % pool.length].id;
 }
@@ -97,7 +102,7 @@ function compute() {
 
   for (const m of MISSIONS) {
     const s = seasonOf(m), base = XP[m.r];
-    const claims = ev.filter(e => e[3] === 'c' && e[4] === m.id);
+    const claims = ev.filter(e => e[3] === 'c' && e[4] === m.id && inTime(m, e));
     const info = { claims, mine: claims.find(e => e[1] === S.me), winners: [] };
     const mult = e => (bountyFor(dateOfMin(e[2])) === m.id ? 2 : 1);
     if (m.type === 'race') {
@@ -112,9 +117,9 @@ function compute() {
         give(e[1], n, s, m.name, e[2]); info.winners.push(e[1]);
       });
     } else if (m.type === 'guess') {
-      const g = {}; ev.filter(e => e[3] === 'g' && e[4] === m.id).forEach(e => g[e[1]] = e);
+      const g = {}; ev.filter(e => e[3] === 'g' && e[4] === m.id && inTime(m, e)).forEach(e => g[e[1]] = e);
       info.guesses = g;
-      const done = Object.keys(g).length >= 3 || seasonOver(s);
+      const done = Object.keys(g).length >= 3 || expired(m) || seasonOver(s);
       if (done && Object.keys(g).length) {
         const d = p => Math.abs(g[p][5] - m.g);
         const best = Math.min(...Object.keys(g).map(d));
@@ -123,9 +128,9 @@ function compute() {
         info.resolved = true;
       }
     } else if (m.type === 'vote') {
-      const v = {}; ev.filter(e => e[3] === 'v' && e[4] === m.id).forEach(e => { if (e[5] !== e[1]) v[e[1]] = e; });
+      const v = {}; ev.filter(e => e[3] === 'v' && e[4] === m.id && inTime(m, e)).forEach(e => { if (e[5] !== e[1]) v[e[1]] = e; });
       info.votes = v;
-      const done = Object.keys(v).length >= 3 || seasonOver(s);
+      const done = Object.keys(v).length >= 3 || expired(m) || seasonOver(s);
       if (done && Object.keys(v).length) {
         const c = [0, 0, 0]; Object.values(v).forEach(e => c[e[5]]++);
         const top = Math.max(...c);
@@ -226,7 +231,7 @@ function renderSetup() {
     const n = [0, 1, 2].map(i => $('#n' + i).value.trim());
     if (n.some(x => !x)) return toast('Type all three names');
     S.fam = { id: Math.random().toString(36).slice(2, 8), names: n, admin: who, v: 1, unlockAll: false, rate: 38, reveal: [false, false] };
-    S.me = who; save(); tab = 'missions'; render();
+    S.me = who; save(); tab = 'missions'; render(); showIntro();
   };
   $('#join').onclick = () => startScan($('#scanArea'), joined);
   $('#pasteGo').onclick = async () => { try { joined(await decode($('#paste').value.trim())); } catch (e) { toast('That code did not work'); } };
@@ -240,7 +245,7 @@ function joined(data) {
     S.me = +b.dataset.i;
     const mine = S.ev.filter(x => x[1] === S.me).map(x => +x[0].split('.')[1]);
     S.seq = Math.max(S.seq, 0, ...mine);
-    save(); tab = 'missions'; render(); toast(`Welcome, ${S.fam.names[S.me]}!`);
+    save(); tab = 'missions'; render(); showIntro();
   };
 }
 
@@ -250,25 +255,30 @@ function currentChapter() {
 }
 function statusOf(m) {
   const i = R.st[m.id], me = S.me, nm = names();
-  if (!isOpen(m)) return { cls: 'locked', txt: `Opens ${nice(m.day)}` };
+  if (!visible(m)) return { cls: 'locked', txt: `Opens ${nice(m.day)}` };
+  const left = today() === closeOf(m) ? 'Last day!' : `Open until ${nice(closeOf(m))}`;
+  const gone = expired(m);
   if (m.type === 'race') {
     if (i.winners.length) return i.winners[0] === me ? { cls: 'done', txt: 'You won it!' } : { cls: 'lost', txt: `Won by ${nm[i.winners[0]]}` };
-    return { cls: '', txt: 'Race: first one wins' };
+    return gone ? { cls: 'locked', txt: 'Closed. Nobody got it' } : { cls: '', txt: `First one wins · ${left}` };
   }
   if (m.type === 'guess') {
     if (i.resolved) return { cls: i.winners.includes(me) ? 'done' : 'lost', txt: `Closest: ${i.winners.map(p => nm[p]).join(' & ')}` };
-    return { cls: '', txt: i.guesses[me] ? `Your guess: ${i.guesses[me][5]} · waiting ${Object.keys(i.guesses).length}/3` : 'Lock in your guess' };
+    if (gone) return { cls: 'locked', txt: 'Closed, no guesses' };
+    return { cls: '', txt: i.guesses[me] ? `Your guess: ${i.guesses[me][5]} · waiting ${Object.keys(i.guesses).length}/3` : `Lock in your guess · ${left}` };
   }
   if (m.type === 'vote') {
     if (i.resolved) return { cls: i.winners.includes(me) ? 'done' : 'lost', txt: `Winner: ${i.winners.map(p => nm[p]).join(' & ')}` };
-    return { cls: '', txt: i.votes[me] ? `Voted · waiting ${Object.keys(i.votes).length}/3` : 'Vote when ready' };
+    if (gone) return { cls: 'locked', txt: 'Closed, no votes' };
+    return { cls: '', txt: i.votes[me] ? `Voted · waiting ${Object.keys(i.votes).length}/3` : `Vote when ready · ${left}` };
   }
   if (i.mine) {
     const others = i.winners.filter(p => p !== me).map(p => nm[p]);
     return { cls: 'done', txt: 'Done' + (others.length ? ` · also ${others.join(', ')}` : '') };
   }
-  if (m.type === 'counter') return { cls: '', txt: `${S.cnt[m.id] || 0}/${m.n}` + (i.winners.length ? ` · done by ${i.winners.map(p => nm[p]).join(', ')}` : '') };
-  return { cls: '', txt: i.winners.length ? `Done by ${i.winners.map(p => nm[p]).join(', ')}` : m.type === 'puzzle' ? 'Puzzle: first right answer +50%' : 'Open' };
+  if (gone) return { cls: 'locked', txt: `Closed on ${nice(closeOf(m))}` };
+  if (m.type === 'counter') return { cls: '', txt: `${S.cnt[m.id] || 0}/${m.n} · ${left}` };
+  return { cls: '', txt: (i.winners.length ? `Done by ${i.winners.map(p => nm[p]).join(', ')} · ` : '') + left };
 }
 
 const TYPE = { solo: 'Solo', race: 'Race', counter: 'Count', puzzle: 'Puzzle', guess: 'Guess', vote: 'Vote' };
@@ -284,9 +294,11 @@ function renderMissions() {
   if (bm && isOpen(bm)) h += `<div class="bounty"><div class="lbl">Today's bounty · double XP</div><button data-m="${bm.id}">${esc(bm.name)} →</button><p class="mute small">Worth ${XP[bm.r] * 2} XP today instead of ${XP[bm.r]}.</p></div>`;
   if (scroll) h += `<div class="scroll"><div class="lbl">Daily riddle · 10 XP</div><p class="q">${esc(scroll[0])}</p>${solved ? '<p class="ok">Solved. New riddle tomorrow.</p>' : `<div class="row"><input id="scrollIn" placeholder="Your answer" autocomplete="off" aria-label="Riddle answer"><button class="btn" id="scrollGo" style="flex:0 0 auto">Check</button></div><p class="err" id="scrollErr" aria-live="polite"></p>`}</div>`;
   const fresh = MISSIONS.filter(m => m.day === t).length;
-  if (fresh) h += `<p class="mute" style="margin:14px 0 4px">${fresh} new mission${fresh > 1 ? 's' : ''} today. Older ones stay open until the season ends.</p>`;
+  if (fresh) h += `<p class="mute" style="margin:14px 0 4px">${fresh} new mission${fresh > 1 ? 's' : ''} today. Each one stays open for 3 days.</p>`;
   h += `<div class="chips">${CHAPTERS.map(c => `<button data-c="${c.id}" class="${c.id === chap ? 'on' : ''}">${esc(c.name)}</button>`).join('')}</div>`;
-  const list = MISSIONS.filter(m => m.ch === chap && visible(m)).sort((x, y) => (y.day === t) - (x.day === t));
+  const list = MISSIONS.filter(m => m.ch === chap && visible(m));
+  const rankOf = m => { const c = statusOf(m).cls; return c === 'locked' ? 2 : c ? 1 : m.day === t ? -1 : 0; };
+  list.sort((x, y) => rankOf(x) - rankOf(y));
   h += list.map(m => {
     const s = statusOf(m);
     return `<button class="ms ${s.cls}" data-m="${m.id}"><span class="rk ${m.r}" aria-label="Rank ${m.r}">${m.r}</span><span><span class="nm">${esc(m.name)}${m.day === t && !s.cls ? ' <span class="new">New today</span>' : ''}</span><span class="st"><span class="tag">${TYPE[m.type]}</span>${esc(s.txt)}</span></span><span class="xp">${XP[m.r]}<small>XP</small></span></button>`;
@@ -325,6 +337,7 @@ async function openMission(m) {
   const typeHelp = { solo: 'Everyone can earn this once.', race: 'Only the first player to claim it gets the XP.', counter: 'Count your progress. Earn it when you hit the target.', puzzle: 'Everyone who answers right earns it. First right answer gets +50%.', guess: 'Everyone locks in a guess. Closest wins when all three have guessed.', vote: 'Everyone votes for the best entry that is not their own. Most votes wins.' }[m.type];
   let h = `<div class="mhead"><span class="rk ${m.r}">${m.r}</span><div><h2 style="margin:0">${esc(m.name)}</h2><div class="meta num">${bonus ? `<b style="color:var(--accent)">${XP[m.r] * 2} XP today (bounty)</b>` : `${XP[m.r]} XP`} · ${TYPE[m.type]}</div></div></div><p class="task">${esc(m.task.replace(/^SECRET: /, ''))}</p><p class="help">${typeHelp}</p>`;
   const open = isOpen(m);
+  if (open && !i.mine && !i.resolved && !(m.type === 'race' && i.winners.length)) h += `<p class="mute small">${today() === closeOf(m) ? 'Last day for this one.' : `Open until ${nice(closeOf(m))}.`}</p>`;
   if (!open) h += `<p><b>${esc(s.txt)}.</b></p>`;
   else if (m.type === 'guess') {
     const g = i.guesses[me];
@@ -402,10 +415,10 @@ function renderScores() {
     const xs = R.xp[s.n - 1];
     const max = Math.max(100, ...xs);
     const hide = p => p !== S.me && (fog || smoke(p));
-    h += `<h2>Season ${s.n}: ${esc(s.name)}</h2><p class="mute small">${nice(s.start)} to ${nice(s.end)}${fog ? ' · Fog of war: scores hidden until the end' : ''}</p>`;
+    h += `<h2>Round ${s.n}: ${esc(s.name)}</h2><p class="mute small">${nice(s.start)} to ${nice(s.end)}${fog ? ' · Fog of war: scores hidden until the end' : ''}</p>`;
     if (over) {
       const top = Math.max(...xs), w = [0, 1, 2].filter(p => xs[p] === top);
-      h += `<div class="winner"><div class="mute">Season ${s.n} champion</div><h2>${w.map(p => esc(nm[p])).join(' & ')}</h2><p class="num">${top} XP. Pick your prize: airport shopping (up to 100 EUR) or a butler day.</p></div>`;
+      h += `<div class="winner"><div class="mute">Round ${s.n} champion</div><h2>${w.map(p => esc(nm[p])).join(' & ')}</h2><p class="num">${top} XP. Pick your prize: airport shopping (up to 100 EUR) or a butler day.</p></div>`;
     }
     h += [0, 1, 2].map(p => `<div class="sbar"><span class="who2"><span class="dot" style="background:${PCOL[p]}"></span>${esc(nm[p])}</span><span class="trk"><i style="width:${hide(p) ? 0 : Math.round(xs[p] / max * 100)}%;background:${PCOL[p]}"></i></span><b>${hide(p) ? '???' : xs[p]}</b></div>`).join('');
   }
@@ -427,7 +440,7 @@ function renderShop() {
   $('#view').onclick = e => {
     const b = e.target.closest('[data-b]'); if (!b) return;
     const it = SHOP.find(x => x.id === b.dataset.b);
-    if (it.id === 've') { const s = seasonForDate(today()); if (R.buys.some(x => x[1] === me && x[4] === 've' && seasonForDate(dateOfMin(x[2])) === s)) return toast('Only one veto per season'); }
+    if (it.id === 've') { const s = seasonForDate(today()); if (R.buys.some(x => x[1] === me && x[4] === 've' && seasonForDate(dateOfMin(x[2])) === s)) return toast('Only one veto per round'); }
     confirmBox(`Spend ${it.cost} coins on "${it.name}"? Show this to your family to cash it in.`, 'Buy', () => { add('b', it.id, it.cost); render(); toast('Bought! Show your family.'); });
   };
 }
@@ -532,6 +545,23 @@ function renderSync() {
   $('#pasteGo').onclick = async () => { try { done(await decode($('#paste').value.trim())); } catch (e) { toast('That code did not work'); } };
 }
 
+// ---------- intro ----------
+const INTRO = [
+  ['New missions every morning', 'They follow our trip. Temples in Bangkok, beaches on the islands.'],
+  ['3 days to do each one', 'The day it shows up, plus 2 more days. Then it closes.'],
+  ['Prove it', 'Take a photo, or pick who saw you do it.'],
+  ['Collect XP', 'Bigger missions give more XP. Race missions: only the first one to do it gets the points.'],
+  ['Daily bonus', 'Every day one mission is worth double, and there is a riddle worth 10 XP.'],
+  ['Coins', 'Every 10 XP gives you 1 coin. Spend coins in the Shop, for example to pick where we eat tonight.'],
+  ['Two rounds, two prizes', 'Round 1 is 22 to 28 Dec, round 2 is 28 Dec to 8 Jan. Most XP wins the round. The winner picks: shopping at the airport (up to 100 EUR) or the other two are your butlers for a day.'],
+  ['Sync every evening', 'Open Sync and scan each other\'s phones, so everyone sees the scores. In the last 2 days of each round the scores are hidden.'],
+];
+function introHtml() { return `<ol class="intro">${INTRO.map(([t, d]) => `<li><b>${esc(t)}</b><span>${esc(d)}</span></li>`).join('')}</ol>`; }
+function showIntro() {
+  sheet(`<h2 style="margin-top:0">How Thai Quest works</h2>${introHtml()}<button class="btn wide" id="introGo">Let's go</button>`);
+  $('#introGo').onclick = () => { S.intro = 1; save(); closeSheet(); };
+}
+
 // ---------- more ----------
 function renderMore() {
   const t = today(), mine = S.journal.slice().reverse();
@@ -539,18 +569,11 @@ function renderMore() {
     <textarea id="jIn" rows="2" placeholder="Today was…"></textarea><button class="btn" id="jGo" style="margin-top:8px">Save today's line</button>
     ${mine.map(j => `<p><b>${nice(j.d)}</b> · ${esc(j.text)}</p>`).join('')}</div>
     <h2>Thai words</h2><div class="card">${PHRASES.map(p => `<div class="phrase"><b>${esc(p[0])}</b><span>${esc(p[1])}</span></div>`).join('')}</div>
-    <h2>How to play</h2><div class="card rules">
-      <p><b>Ranks:</b> D 10, C 25, B 50, A 100, S 200 XP.</p>
-      <p><b>Solo</b> everyone can earn once. <b>Race</b> only the first. <b>Counter</b> reach the number. <b>Puzzle</b> answer right, first gets +50%. <b>Guess</b> closest wins. <b>Vote</b> best entry wins.</p>
-      <p><b>Proof:</b> a photo, or a witness. Anyone can challenge a claim within 24 hours; the other two decide. The game master removes claims that fail.</p>
-      <p><b>Daily bounty</b> doubles one mission each day. The <b>daily riddle</b> is worth 10 XP.</p>
-      <p><b>Fog of war:</b> the last 2 days of each season, everyone else's score is hidden.</p>
-      <p><b>Prizes:</b> each season winner picks airport shopping (up to 100 EUR) or a butler day.</p><p><b>Coins</b> (1 per 10 XP) buy small treats in the Shop.</p>
-      <p><b>Safety:</b> swim missions only with an adult watching. Never feed monkeys, never touch coral.</p></div>`;
+    <h2>How it works</h2><div class="card">${introHtml()}<p class="mute small">Swim missions only with an adult watching. Never feed monkeys, never touch coral.</p></div>`;
   h += `<h2>Settings</h2><div class="card"><p>Baht per euro: <b>${S.fam.rate}</b></p>`;
   if (isAdmin()) h += `<p class="mute small">You are the game master. Changes reach other phones at the next sync.</p>
       <div class="row"><input id="rate" type="number" step="0.1" inputmode="decimal" value="${S.fam.rate}"><button class="btn alt" id="rateGo" style="flex:0 0 auto">Set rate</button></div>
-      <p><label class="chk"><input type="checkbox" id="ua" ${S.fam.unlockAll ? 'checked' : ''}> Unlock all chapters now (if plans change)</label></p>
+      <p><label class="chk"><input type="checkbox" id="ua" ${S.fam.unlockAll ? 'checked' : ''}> Open all missions, ignore dates (if plans change)</label></p>
       <p><label class="chk"><input type="checkbox" id="rv1" ${S.fam.reveal?.[0] ? 'checked' : ''}> Reveal Season 1 winner now</label></p>
       <p><label class="chk"><input type="checkbox" id="rv2" ${S.fam.reveal?.[1] ? 'checked' : ''}> Reveal Season 2 winner now</label></p>
       <details><summary class="small">Test date (this phone only)</summary><div class="row"><input id="td" type="date" value="${S.testDate}"><button class="btn alt" id="tdGo" style="flex:0 0 auto">Set</button></div><p class="mute small">Leave empty to use the real date. Remember to clear it before the trip.</p></details>`;
@@ -596,5 +619,6 @@ function heroSvg() {
 // ---------- boot ----------
 addEventListener('visibilitychange', () => { if (!document.hidden && S.fam && S.me != null && tab !== 'sync' && !$('#sheet').open) render(); });
 render();
+if (S.fam && S.me != null && !S.intro) showIntro();
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
 }
