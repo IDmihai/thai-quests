@@ -1,5 +1,5 @@
 // Offline cache for Thai Quest. Bump VERSION on every release.
-const VERSION = 'tq-2026-12-18d';
+const VERSION = 'tq-2026-12-18e';
 const FILES = ['./', 'index.html', 'style.css', 'app.js', 'data.js', 'vendor/qrcode.js', 'vendor/jsQR.js', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(VERSION).then(c => c.addAll(FILES)).then(() => self.skipWaiting())); });
 self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== VERSION).map(k => caches.delete(k)))).then(() => self.clients.claim())); });

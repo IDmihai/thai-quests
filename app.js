@@ -178,8 +178,25 @@ const ICONS = {
 };
 document.querySelectorAll('#tabs button').forEach(b => { b.querySelector('b').outerHTML = ICONS2[b.dataset.tab]; b.onclick = () => go(b.dataset.tab); });
 
-function go(t) { tab = t; stopScan(); stopQr(); render(); scrollTo(0, 0); }
-function toast(msg) { const t = $('#toast'); t.textContent = msg; t.style.display = 'block'; clearTimeout(toast.h); toast.h = setTimeout(() => t.style.display = 'none', 2600); }
+function go(t) { tab = t; stopScan(); stopQr(); render(); scrollTo(0, 0); const v = $('#view'); v.classList.remove('enter'); void v.offsetWidth; v.classList.add('enter'); }
+function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toast.h); toast.h = setTimeout(() => t.classList.remove('show'), 2600); }
+const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+const buzz = p => { try { navigator.vibrate && navigator.vibrate(p); } catch (e) {} };
+function confetti() {
+  if (calm()) return;
+  const box = document.createElement('div'); box.className = 'confetti'; box.setAttribute('aria-hidden', 'true');
+  const cols = ['#ea580c', '#0284c7', '#db2777', '#f59e0b', '#16a34a'];
+  box.innerHTML = Array.from({ length: 28 }, (_, i) => `<i style="--x:${Math.round(Math.random() * 240 - 120)}px;--y:${Math.round(-140 - Math.random() * 160)}px;--r:${Math.round(Math.random() * 720 - 360)}deg;--d:${Math.round(Math.random() * 120)}ms;background:${cols[i % 5]}"></i>`).join('');
+  document.body.appendChild(box); setTimeout(() => box.remove(), 1400);
+}
+// Big, short celebration after a claim
+function celebrate(big, small) {
+  const c = $('#cele');
+  c.innerHTML = `<div class="cele-card"><div class="cele-xp num">${esc(big)}</div><div class="cele-sub">${esc(small)}</div></div>`;
+  c.classList.add('show'); confetti(); buzz([25, 40, 25]);
+  clearTimeout(celebrate.h); celebrate.h = setTimeout(() => c.classList.remove('show'), 1500);
+}
+
 
 function render() {
   if (!S.fam || S.me == null) { $('#top').innerHTML = ''; $('#tabs').style.display = 'none'; return renderSetup(); }
@@ -189,6 +206,7 @@ function render() {
   $('#view').onclick = null;
   document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
   renderTop();
+  checkLevel();
   ({ missions: renderMissions, scores: renderScores, shop: renderShop, sync: renderSync, more: renderMore })[tab]();
 }
 
@@ -198,12 +216,20 @@ function autoClaims() {
 }
 
 
+function checkLevel() {
+  const lv = ORES.indexOf(oreOf(R.total[S.me]));
+  if (S.lv == null) { S.lv = lv; save(); return; }
+  if (lv > S.lv) {
+    S.lv = lv; save();
+    setTimeout(() => celebrate(`${ORES[lv].name}!`, 'New level reached'), 1600);
+  }
+}
 function renderTop() {
   const me = S.me, x = R.total[me], o = oreOf(x), n = nextOre(x);
   const pct = n ? Math.round((x - o.xp) / (n.xp - o.xp) * 100) : 100;
   $('#top').innerHTML = `<div class="hd"><div class="avatar" style="background:${PCOL[me]}">${esc(names()[me][0] || '?')}</div>
     <div class="who"><div><span class="nm">${esc(names()[me])}</span> <span class="lv">· ${o.name}</span></div>
-    <div class="bar" role="progressbar" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100" aria-label="Progress to next level"><i style="width:${pct}%"></i></div>
+    <div class="bar" role="progressbar" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100" aria-label="Progress to next level"><i style="transform:scaleX(${pct / 100})"></i></div>
     <div class="lv num">${x} XP${n ? ` · ${n.xp - x} to ${n.name}` : ' · top level'}</div></div>
     <div class="coins" aria-label="${R.ems[me]} coins">${COIN}${R.ems[me]}</div></div>`;
 }
@@ -284,49 +310,75 @@ function statusOf(m) {
 const TYPE = { solo: 'Solo', race: 'Race', counter: 'Count', puzzle: 'Puzzle', guess: 'Guess', vote: 'Vote' };
 function renderMissions() {
   const t = today(), b = bountyFor(t), bm = b && MIS[b];
-  if (!chap) chap = currentChapter();
-  const start = SEASONS[0].start;
-  const days = Math.ceil((new Date(start) - new Date(t)) / 864e5);
+  if (!chap) chap = 'today';
+  const start = SEASONS[0].start, end = SEASONS[1].end;
+  const days = Math.round((new Date(start) - new Date(t)) / 864e5);
   const scroll = SCROLLS[t];
   const solved = scroll && R.scrolls[S.me + t];
   let h = '';
-  if (t < start) h += `<div class="hero">${heroSvg()}<div class="cap"><h1>Starts in ${days} day${days === 1 ? '' : 's'}</h1><p class="mute">Missions unlock on ${nice(start)}. Look around, sync your phones, learn the Thai words.</p></div></div>`;
-  if (bm && isOpen(bm)) h += `<div class="bounty"><div class="lbl">Today's bounty · double XP</div><button data-m="${bm.id}">${esc(bm.name)} →</button><p class="mute small">Worth ${XP[bm.r] * 2} XP today instead of ${XP[bm.r]}.</p></div>`;
-  if (scroll) h += `<div class="scroll"><div class="lbl">Daily riddle · 10 XP</div><p class="q">${esc(scroll[0])}</p>${solved ? '<p class="ok">Solved. New riddle tomorrow.</p>' : `<div class="row"><input id="scrollIn" placeholder="Your answer" autocomplete="off" aria-label="Riddle answer"><button class="btn" id="scrollGo" style="flex:0 0 auto">Check</button></div><p class="err" id="scrollErr" aria-live="polite"></p>`}</div>`;
-  const fresh = MISSIONS.filter(m => m.day === t).length;
-  if (fresh) h += `<p class="mute" style="margin:14px 0 4px">${fresh} new mission${fresh > 1 ? 's' : ''} today. Each one stays open for 3 days.</p>`;
-  h += `<div class="chips">${CHAPTERS.map(c => `<button data-c="${c.id}" class="${c.id === chap ? 'on' : ''}">${esc(c.name)}</button>`).join('')}</div>`;
-  const list = MISSIONS.filter(m => m.ch === chap && visible(m));
-  const rankOf = m => { const c = statusOf(m).cls; return c === 'locked' ? 2 : c ? 1 : m.day === t ? -1 : 0; };
-  list.sort((x, y) => rankOf(x) - rankOf(y));
-  h += list.map(m => {
-    const s = statusOf(m);
-    return `<button class="ms ${s.cls}" data-m="${m.id}"><span class="rk ${m.r}" aria-label="Rank ${m.r}">${m.r}</span><span><span class="nm">${esc(m.name)}${m.day === t && !s.cls ? ' <span class="new">New today</span>' : ''}</span><span class="st"><span class="tag">${TYPE[m.type]}</span>${esc(s.txt)}</span></span><span class="xp">${XP[m.r]}<small>XP</small></span></button>`;
-  }).join('');
-  const hidden = MISSIONS.filter(m => m.ch === chap && !visible(m));
-  const next = hidden.map(m => m.day).sort()[0];
-  if (!list.length && hidden.length) h += `<div class="card"><p><b>Nothing here yet.</b> New missions drop every morning. The next ones arrive on ${nice(next)}.</p></div>`;
-  else if (hidden.length) h += `<p class="mute">More missions drop here day by day. Next drop: ${nice(next)}.</p>`;
+  if (t < start) h += `<div class="hero">${heroSvg()}<div class="cap"><h1>Starts in ${days} day${days === 1 ? '' : 's'}</h1><p class="mute">Missions unlock on ${nice(start)}. Until then, sync your phones and learn a few Thai words.</p></div></div>`;
+  else {
+    const dayN = Math.round((new Date(t) - new Date(start)) / 864e5) + 1, total = Math.round((new Date(end) - new Date(start)) / 864e5) + 1;
+    const openNow = MISSIONS.filter(m => visible(m) && (isOpen(m) || (R.st[m.id].mine && closeOf(m) >= t)));
+    const doneNow = openNow.filter(m => statusOf(m).cls === 'done').length;
+    const pct = openNow.length ? doneNow / openNow.length : 0;
+    const C = 2 * Math.PI * 26;
+    h += `<section class="today"><div><div class="eyebrow">${t > end ? 'Trip over' : `Day ${Math.min(dayN, total)} of ${total}`} · ${esc(CH[currentChapter()].name)}</div><h1>${t > end ? 'Well played!' : 'Today'}</h1><p class="mute">${doneNow} of ${openNow.length} open missions done</p></div>
+      <svg class="ring" viewBox="0 0 64 64" role="img" aria-label="${doneNow} of ${openNow.length} done"><circle cx="32" cy="32" r="26" class="ring-bg"/><circle cx="32" cy="32" r="26" class="ring-fg" stroke-dasharray="${C}" stroke-dashoffset="${C * (1 - pct)}"/><text x="32" y="37" text-anchor="middle">${Math.round(pct * 100)}%</text></svg></section>`;
+  }
+  if (bm && isOpen(bm)) {
+    const st = statusOf(bm);
+    h += `<button class="bounty" data-m="${bm.id}"><span class="lbl">Bonus mission · double XP</span><span class="bt">${esc(bm.name)}</span><span class="bs">${st.cls === 'done' ? 'Done today' : `${XP[bm.r] * 2} XP today instead of ${XP[bm.r]}`}</span><svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>`;
+  }
+  if (scroll) h += `<div class="scroll"><div class="lbl">Daily riddle · 10 XP</div><p class="q">${esc(scroll[0])}</p>${solved ? '<p class="ok">Solved. New riddle tomorrow.</p>' : `<form class="row" id="scrollF" autocomplete="off"><input id="scrollIn" name="riddle" placeholder="Your answer…" spellcheck="false" aria-label="Riddle answer"><button class="btn" style="flex:0 0 auto">Check</button></form><p class="err" id="scrollErr" aria-live="polite"></p>`}</div>`;
+  h += `<div class="chips" role="tablist"><button role="tab" aria-selected="${chap === 'today'}" data-c="today" class="${chap === 'today' ? 'on' : ''}">Open now</button>${CHAPTERS.filter(c => t >= c.open || freeMode()).map(c => `<button role="tab" aria-selected="${c.id === chap}" data-c="${c.id}" class="${c.id === chap ? 'on' : ''}">${esc(c.name)}</button>`).join('')}</div>`;
+  const row = m => {
+    const s = statusOf(m), isNew = m.day === t && !s.cls, last = !s.cls && closeOf(m) === t && !freeMode();
+    const icon = s.cls === 'done' ? '<svg class="tick" viewBox="0 0 24 24" aria-label="Done"><path d="M5 12l5 5 9-10"/></svg>' : `<span class="rk ${m.r}" aria-label="Rank ${m.r}">${m.r}</span>`;
+    return `<button class="ms ${s.cls}" data-m="${m.id}">${icon}<span class="mid"><span class="nm">${esc(m.name)}</span><span class="st">${isNew ? '<span class="pill new">New</span>' : ''}${last ? '<span class="pill last">Last day</span>' : ''}<span class="tag">${TYPE[m.type]}</span>${esc(s.txt.replace(/(^| · )(Open until .*|Last day!)$/, '') || (m.type === 'solo' ? 'Everyone can do it' : ''))}</span></span><span class="xp">${bountyFor(t) === m.id && !s.cls ? XP[m.r] * 2 : XP[m.r]}<small>XP</small></span></button>`;
+  };
+  const sect = (title, arr, note) => arr.length ? `<h2 class="sec">${title} <span class="cnt">${arr.length}</span></h2>${note ? `<p class="mute small">${note}</p>` : ''}${arr.map(row).join('')}` : '';
+  if (chap === 'today') {
+    const vis = MISSIONS.filter(m => visible(m));
+    const cls = m => statusOf(m).cls;
+    const open = vis.filter(m => isOpen(m) && !cls(m));
+    const fresh = open.filter(m => m.day === t);
+    const older = open.filter(m => m.day !== t).sort((x, y) => closeOf(x) < closeOf(y) ? -1 : 1);
+    const done = vis.filter(m => (cls(m) === 'done' || cls(m) === 'lost') && closeOf(m) >= t);
+    h += sect('New today', fresh) + sect('Still open', older, 'Closing soon at the top.') + sect('Done', done);
+    if (!fresh.length && !older.length) {
+      const next = MISSIONS.filter(m => !visible(m)).map(m => m.day).sort()[0];
+      h += `<div class="empty"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12l5 5 9-10"/></svg><p><b>All caught up.</b>${next ? ` New missions arrive on ${nice(next)}.` : ''}</p>${scroll && !solved ? '<p class="mute">Try the daily riddle above.</p>' : ''}</div>`;
+    }
+  } else {
+    const list = MISSIONS.filter(m => m.ch === chap && visible(m));
+    const rankOf = m => { const c = statusOf(m).cls; return c === 'locked' ? 2 : c ? 1 : 0; };
+    list.sort((x, y) => rankOf(x) - rankOf(y));
+    h += list.map(row).join('');
+    const hidden = MISSIONS.filter(m => m.ch === chap && !visible(m));
+    if (hidden.length) h += `<p class="mute small">${hidden.length} more mission${hidden.length > 1 ? 's' : ''} will drop here. Next on ${nice(hidden.map(m => m.day).sort()[0])}.</p>`;
+  }
   $('#view').innerHTML = h;
   $('#view').onclick = e => {
-    const c = e.target.closest('[data-c]'); if (c) { chap = c.dataset.c; renderMissions(); return; }
+    const c = e.target.closest('[data-c]'); if (c) { chap = c.dataset.c; renderMissions(); c.scrollIntoView?.({ inline: 'center', block: 'nearest' }); return; }
     const m = e.target.closest('[data-m]'); if (m) openMission(MIS[m.dataset.m]);
   };
   if (scroll && !solved) {
-    const go = () => {
+    $('#scrollF').onsubmit = e => {
+      e.preventDefault();
       const v = $('#scrollIn').value; if (!v.trim()) return;
-      if (scroll[1].split(',').includes(fnv(v))) { add('s', t, null); toast('Correct! +10 XP'); render(); }
-      else { $('#scrollErr').textContent = 'Not quite. Try again!'; }
+      if (scroll[1].split(',').includes(fnv(v))) { add('s', t, null); render(); celebrate('+10 XP', 'Riddle solved'); }
+      else { $('#scrollErr').textContent = 'Not quite. Try again.'; buzz(60); }
     };
-    $('#scrollGo').onclick = go; $('#scrollIn').onkeydown = e => { if (e.key === 'Enter') go(); };
   }
 }
 
-function sheet(html) { $('#sheetBody').innerHTML = `<button class="x" aria-label="Close" id="xx">×</button>` + html; $('#xx').onclick = closeSheet; if (!$('#sheet').open) $('#sheet').showModal(); }
+function sheet(html) { $('#sheetBody').innerHTML = `<div class="grab" aria-hidden="true"></div><button class="x" aria-label="Close" id="xx"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>` + html; $('#xx').onclick = closeSheet; if (!$('#sheet').open) $('#sheet').showModal(); }
+$('#sheet').addEventListener('click', e => { if (e.target === $('#sheet')) closeSheet(); });
 function closeSheet() { stopScan(); stopQr(); $('#sheet').close(); }
 $('#sheet').addEventListener('close', () => { stopScan(); stopQr(); });
 function confirmBox(msg, yes, onYes) {
-  sheet(`<h3>Are you sure?</h3><p>${esc(msg)}</p><div class="row"><button class="btn alt" id="cNo">Cancel</button><button class="btn red" id="cYes">${esc(yes)}</button></div>`);
+  sheet(`<h2 style="margin-top:0">Are you sure?</h2><p>${esc(msg)}</p><div class="row"><button class="btn alt" id="cNo">Cancel</button><button class="btn red" id="cYes">${esc(yes)}</button></div>`);
   $('#cNo').onclick = closeSheet; $('#cYes').onclick = () => { closeSheet(); onYes(); };
 }
 
@@ -343,7 +395,7 @@ async function openMission(m) {
     const g = i.guesses[me];
     if (i.resolved) h += `<div class="result"><p>Answer: <b>${m.g} ${esc(m.unit)}</b></p>${Object.entries(i.guesses).map(([p, e]) => `<p><span class="dot" style="background:${PCOL[p]}"></span>${esc(nm[p])}: ${e[5]}</p>`).join('')}<p><b>Winner: ${i.winners.map(p => esc(nm[p])).join(' & ')}</b></p></div>`;
     else if (g) h += `<p>Your guess: <b>${g[5]} ${esc(m.unit)}</b>. Waiting for the others (${Object.keys(i.guesses).length}/3). Sync phones to see the result.</p>`;
-    else h += `<div class="row"><input id="gIn" type="number" inputmode="decimal" step="any" placeholder="Your guess ${esc(m.unit)}"><button class="btn" id="gGo" style="flex:0 0 auto">Lock it</button></div>`;
+    else h += `<div class="row"><input id="gIn" name="guess" type="number" inputmode="decimal" step="any" placeholder="Your guess${m.unit ? ' in ' + esc(m.unit) : ''}…" aria-label="Your guess"><button class="btn" id="gGo" style="flex:0 0 auto">Lock it</button></div>`;
   } else if (m.type === 'vote') {
     if (i.resolved) h += `<div class="result">${[0, 1, 2].map(p => `<p><span class="dot" style="background:${PCOL[p]}"></span>${esc(nm[p])}: ${i.count[p]} vote${i.count[p] === 1 ? '' : 's'}</p>`).join('')}<p><b>Winner: ${i.winners.map(p => esc(nm[p])).join(' & ')}</b></p></div>`;
     else if (i.votes[me]) h += `<p>You voted for <b>${esc(nm[i.votes[me][5]])}</b>. Waiting for the others (${Object.keys(i.votes).length}/3).</p>`;
@@ -353,12 +405,12 @@ async function openMission(m) {
   } else if (m.type === 'race' && i.winners.length) {
     h += `<p><b>Won by ${esc(nm[i.winners[0]])}</b> on ${nice(dateOfMin(R.st[m.id].claims[0][2]))}.</p>`;
   } else if (m.type === 'puzzle') {
-    h += `<div class="row"><input id="pIn" autocomplete="off" placeholder="Your answer" aria-label="Your answer"><button class="btn" id="pGo" style="flex:0 0 auto">Check</button></div><p class="err" id="pErr" aria-live="polite"></p>`;
+    h += `<div class="row"><input id="pIn" name="answer" autocomplete="off" spellcheck="false" placeholder="Your answer…" aria-label="Your answer"><button class="btn" id="pGo" style="flex:0 0 auto">Check</button></div><p class="err" id="pErr" aria-live="polite"></p>`;
   } else if (m.auto) {
     h += `<p>Journal days so far: <b>${new Set(S.journal.map(j => j.d)).size}/${m.n}</b>. Write in the Journal on the More page.</p>`;
   } else {
     const cnt = S.cnt[m.id] || 0;
-    if (m.type === 'counter' && cnt < m.n) h += `<div class="counter"><button class="btn alt" id="cm" aria-label="minus one">−</button><span class="n" aria-live="polite">${cnt}/${m.n}</span><button class="btn" id="cp" aria-label="plus one">+</button></div>`;
+    if (m.type === 'counter' && cnt < m.n) h += `<div class="cbar"><i style="transform:scaleX(${cnt / m.n})"></i></div>` + `<div class="counter"><button class="btn alt" id="cm" aria-label="minus one">−</button><span class="n num" aria-live="polite">${cnt}/${m.n}</span><button class="btn" id="cp" aria-label="plus one">+</button></div>`;
     else h += proofUI(m);
   }
   if (isAdmin() && i.claims.length) h += `<details style="margin-top:14px"><summary class="small">Game master: remove a claim</summary>${i.claims.map(e => `<div class="row" style="margin:6px 0"><span>${esc(nm[e[1]])} · ${nice(dateOfMin(e[2]))}</span><button class="btn red" data-rv="${e[0]}" style="flex:0 0 auto">Remove</button></div>`).join('')}</details>`;
@@ -366,23 +418,27 @@ async function openMission(m) {
   if (i.mine && m.proof === 'photo') { const p = await getPhoto(i.mine[0]); if (p && $('#ph')) $('#ph').innerHTML = `<img class="photo" src="${p}" alt="Proof photo">`; }
   const body = $('#sheetBody');
   body.querySelectorAll('[data-rv]').forEach(b => b.onclick = () => confirmBox('Remove this claim for everyone (after the next sync)?', 'Remove', () => { add('x', b.dataset.rv, null); render(); toast('Claim removed'); }));
-  if ($('#gGo')) $('#gGo').onclick = () => { const v = parseFloat($('#gIn').value); if (isNaN(v)) return toast('Type a number'); add('g', m.id, v); closeSheet(); render(); toast('Guess locked in'); };
+  if ($('#gGo')) $('#gGo').onclick = () => { const v = parseFloat($('#gIn').value); if (isNaN(v)) return toast('Type a number'); add('g', m.id, v); closeSheet(); render(); toast('Guess locked in. Wait for the others'); };
   if ($('#vote')) $('#vote').onclick = e => { const b = e.target.closest('button'); if (!b) return; add('v', m.id, +b.dataset.p); closeSheet(); render(); toast('Vote counted'); };
   if ($('#pGo')) $('#pGo').onclick = () => {
     const v = $('#pIn').value.trim(); if (!v) return;
     const ok = m.calc ? Math.abs(parseFloat(v.replace(',', '.')) - m.calc / (S.fam.rate || 38)) <= 0.06 : m.h.split(',').includes(fnv(v));
-    if (ok) { claim(m, null); } else { $('#pErr').textContent = 'Not quite. Think again!'; }
+    if (ok) { claim(m, null); } else { $('#pErr').textContent = 'Not quite. Think again.'; buzz(60); }
   };
   if ($('#cp')) {
-    $('#cp').onclick = () => { S.cnt[m.id] = Math.min(m.n, (S.cnt[m.id] || 0) + 1); save(); openMission(m); };
-    $('#cm').onclick = () => { S.cnt[m.id] = Math.max(0, (S.cnt[m.id] || 0) - 1); save(); openMission(m); };
+    const step = d => {
+      S.cnt[m.id] = Math.max(0, Math.min(m.n, (S.cnt[m.id] || 0) + d)); save(); buzz(15);
+      if (S.cnt[m.id] >= m.n) { openMission(m); return; }
+      $('.cbar i').style.transform = `scaleX(${S.cnt[m.id] / m.n})`; const n = $('.counter .n'); n.textContent = `${S.cnt[m.id]}/${m.n}`; n.classList.remove('bump'); void n.offsetWidth; n.classList.add('bump');
+    };
+    $('#cp').onclick = () => step(1); $('#cm').onclick = () => step(-1);
   }
   wireProof(m);
 }
 
 function proofUI(m) {
   const nm = names();
-  if (m.proof === 'photo') return `<label class="btn wide" for="photoIn" style="margin-top:8px">Take proof photo</label><input id="photoIn" type="file" accept="image/*" capture="environment" hidden><p class="mute small">The photo stays on your phone.</p>`;
+  if (m.proof === 'photo') return `<label class="btn wide" for="photoIn" style="margin-top:8px"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>Take proof photo</label><input id="photoIn" type="file" accept="image/*" capture="environment" hidden><p class="mute small">The photo stays on your phone.</p>`;
   return `<p>Who saw you do it?</p><div class="pick" id="wit">${[0, 1, 2].filter(p => p !== S.me).map(p => `<button data-p="${p}">${esc(nm[p])}</button>`).join('')}</div>`;
 }
 function wireProof(m) {
@@ -400,7 +456,7 @@ function claim(m, v) {
   const e = add('c', m.id, v);
   const mult = bountyFor(today()) === m.id ? 2 : 1;
   closeSheet(); render();
-  toast(`${m.name} complete! +${XP[m.r] * mult} XP${m.type === 'race' ? ' (sync to make it official)' : ''}`);
+  celebrate(`+${XP[m.r] * mult} XP`, m.type === 'race' ? `${m.name}. Sync to make it official` : `${m.name} done`);
   return e;
 }
 
@@ -420,7 +476,7 @@ function renderScores() {
       const top = Math.max(...xs), w = [0, 1, 2].filter(p => xs[p] === top);
       h += `<div class="winner"><div class="mute">Round ${s.n} champion</div><h2>${w.map(p => esc(nm[p])).join(' & ')}</h2><p class="num">${top} XP. Pick your prize: airport shopping (up to 100 EUR) or a butler day.</p></div>`;
     }
-    h += [0, 1, 2].map(p => `<div class="sbar"><span class="who2"><span class="dot" style="background:${PCOL[p]}"></span>${esc(nm[p])}</span><span class="trk"><i style="width:${hide(p) ? 0 : Math.round(xs[p] / max * 100)}%;background:${PCOL[p]}"></i></span><b>${hide(p) ? '???' : xs[p]}</b></div>`).join('');
+    h += [0, 1, 2].map(p => `<div class="sbar"><span class="who2"><span class="dot" style="background:${PCOL[p]}"></span>${esc(nm[p])}</span><span class="trk"><i style="transform:scaleX(${hide(p) ? 0 : (xs[p] / max).toFixed(3)});background:${PCOL[p]}"></i></span><b>${hide(p) ? '???' : xs[p]}</b></div>`).join('');
   }
   const fogNow = SEASONS.some(s => t >= s.fog && t <= s.end && !seasonOver(s.n));
   const logs = R.log.filter(l => l.p === S.me || !(fogNow || smoke(l.p)));
@@ -538,7 +594,7 @@ function renderSync() {
     <div class="card"><h3>This phone knows</h3>${[0, 1, 2].map(p => `<p><span class="dot" style="background:${PCOL[p]}"></span>${esc(nm[p])}: latest activity ${last[p]}</p>`).join('')}</div>
     <details class="card"><summary>Sync by message instead</summary><p class="mute small">On Wi-Fi you can send the code as text (WhatsApp) and paste it on the other phone.</p>
       <button class="btn alt" id="copy">Copy my code</button><textarea id="paste" rows="3" placeholder="Paste a code here" style="margin-top:8px"></textarea><button class="btn alt" id="pasteGo" style="margin-top:8px">Use pasted code</button></details>`;
-  const done = d => { const n = merge(d); $('#scanArea').innerHTML = ''; toast(n ? `Synced! ${n} new update${n === 1 ? '' : 's'}` : 'Already up to date'); render(); };
+  const done = d => { const n = merge(d); $('#scanArea').innerHTML = ''; render(); if (n) celebrate('Synced', `${n} new update${n === 1 ? '' : 's'}`); else toast('Already up to date'); };
   $('#show').onclick = async () => { stopScan(); $('#scanArea').innerHTML = ''; const q = $('#qr'); q.hidden = false; await showQr(q); };
   $('#scan').onclick = () => { stopQr(); $('#qr').hidden = true; startScan($('#scanArea'), done); };
   $('#copy').onclick = async () => { try { await navigator.clipboard.writeText(await encode()); toast('Code copied'); } catch (e) { $('#paste').value = await encode(); toast('Select and copy the text below'); } };
