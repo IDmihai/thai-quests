@@ -165,3 +165,26 @@ const PHRASES = [
   ['1 to 5', 'nueng, song, sam, see, ha'],
   ['6 to 10', 'hok, jet, paet, kao, sip'],
 ];
+
+// Daily drops: the day each mission unlocks. It then stays open until its season ends.
+const DROPS = {
+  '2026-12-22': 'bd gh cw tc nf fs sg',
+  '2026-12-23': 'gf mg ts bh rn tt gg mr sf ty',
+  '2026-12-24': 'hg gd mm tr sh lf x1',
+  '2026-12-25': 'rs il sr cc ss tn',
+  '2026-12-26': 'mw hh ff hi pd x2',
+  '2026-12-27': 'ic bb dw iw x3',
+  '2026-12-28': 'gk ee sw js fb',
+  '2026-12-29': 'lt sk rp sc',
+  '2026-12-30': 'cs bg fe x4',
+  '2026-12-31': 'mn sp fy',
+  '2027-01-01': 'x5 fm km pb',
+  '2027-01-02': 'p2 sa to',
+  '2027-01-03': 'me lk du x6',
+  '2027-01-04': 'wa ro ls tl',
+  '2027-01-05': 'x7 pc tf tv',
+  '2027-01-06': 'bk',
+  '2027-01-07': 'lw pm ll',
+};
+for (const [d, ids] of Object.entries(DROPS)) for (const id of ids.split(' ')) MISSIONS.find(m => m.id === id).day = d;
+if (MISSIONS.some(m => !m.day)) console.warn('Missing drop day', MISSIONS.filter(m => !m.day).map(m => m.id));

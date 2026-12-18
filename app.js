@@ -72,12 +72,12 @@ const season = n => SEASONS[n - 1];
 const seasonForDate = d => d <= SEASONS[0].end ? 1 : 2;
 
 function chapterOpen(ch) { return (S.fam && S.fam.unlockAll) || today() >= CH[ch].open; }
-function visible(m) { return !m.secret || today() >= m.secret || (S.fam && S.fam.unlockAll); }
-function isOpen(m) { return chapterOpen(m.ch) && visible(m) && (!m.secret || today() >= m.secret || (S.fam && S.fam.unlockAll)); }
+function visible(m) { return today() >= m.day || (S.fam && S.fam.unlockAll); }
+function isOpen(m) { return visible(m); }
 
 function bountyFor(date) {
   const s = seasonForDate(date);
-  const pool = MISSIONS.filter(m => seasonOf(m) === s && !m.secret && m.r !== 'S' && !['guess', 'vote'].includes(m.type) && !m.auto && CH[m.ch].open <= date);
+  const pool = MISSIONS.filter(m => seasonOf(m) === s && !m.secret && m.r !== 'S' && !['guess', 'vote'].includes(m.type) && !m.auto && m.day <= date);
   if (!pool.length) return null;
   return pool[parseInt(fnv('bounty' + date), 36) % pool.length].id;
 }
@@ -250,7 +250,7 @@ function currentChapter() {
 }
 function statusOf(m) {
   const i = R.st[m.id], me = S.me, nm = names();
-  if (!isOpen(m)) return { cls: 'locked', txt: `Opens ${nice(m.secret || CH[m.ch].open)}` };
+  if (!isOpen(m)) return { cls: 'locked', txt: `Opens ${nice(m.day)}` };
   if (m.type === 'race') {
     if (i.winners.length) return i.winners[0] === me ? { cls: 'done', txt: 'You won it!' } : { cls: 'lost', txt: `Won by ${nm[i.winners[0]]}` };
     return { cls: '', txt: 'Race: first one wins' };
@@ -283,14 +283,18 @@ function renderMissions() {
   if (t < start) h += `<div class="hero">${heroSvg()}<div class="cap"><h1>Starts in ${days} day${days === 1 ? '' : 's'}</h1><p class="mute">Missions unlock on ${nice(start)}. Look around, sync your phones, learn the Thai words.</p></div></div>`;
   if (bm && isOpen(bm)) h += `<div class="bounty"><div class="lbl">Today's bounty · double XP</div><button data-m="${bm.id}">${esc(bm.name)} →</button><p class="mute small">Worth ${XP[bm.r] * 2} XP today instead of ${XP[bm.r]}.</p></div>`;
   if (scroll) h += `<div class="scroll"><div class="lbl">Daily riddle · 10 XP</div><p class="q">${esc(scroll[0])}</p>${solved ? '<p class="ok">Solved. New riddle tomorrow.</p>' : `<div class="row"><input id="scrollIn" placeholder="Your answer" autocomplete="off" aria-label="Riddle answer"><button class="btn" id="scrollGo" style="flex:0 0 auto">Check</button></div><p class="err" id="scrollErr" aria-live="polite"></p>`}</div>`;
+  const fresh = MISSIONS.filter(m => m.day === t).length;
+  if (fresh) h += `<p class="mute" style="margin:14px 0 4px">${fresh} new mission${fresh > 1 ? 's' : ''} today. Older ones stay open until the season ends.</p>`;
   h += `<div class="chips">${CHAPTERS.map(c => `<button data-c="${c.id}" class="${c.id === chap ? 'on' : ''}">${esc(c.name)}</button>`).join('')}</div>`;
-  const list = MISSIONS.filter(m => m.ch === chap && (visible(m) || !m.secret));
+  const list = MISSIONS.filter(m => m.ch === chap && visible(m)).sort((x, y) => (y.day === t) - (x.day === t));
   h += list.map(m => {
     const s = statusOf(m);
-    return `<button class="ms ${s.cls}" data-m="${m.id}"><span class="rk ${m.r}" aria-label="Rank ${m.r}">${m.r}</span><span><span class="nm">${esc(m.name)}</span><span class="st"><span class="tag">${TYPE[m.type]}</span>${esc(s.txt)}</span></span><span class="xp">${XP[m.r]}<small>XP</small></span></button>`;
+    return `<button class="ms ${s.cls}" data-m="${m.id}"><span class="rk ${m.r}" aria-label="Rank ${m.r}">${m.r}</span><span><span class="nm">${esc(m.name)}${m.day === t && !s.cls ? ' <span class="new">New today</span>' : ''}</span><span class="st"><span class="tag">${TYPE[m.type]}</span>${esc(s.txt)}</span></span><span class="xp">${XP[m.r]}<small>XP</small></span></button>`;
   }).join('');
-  const hidden = MISSIONS.filter(m => m.ch === chap && m.secret && !visible(m)).length;
-  if (hidden) h += `<p class="mute">+ ${hidden} secret mission${hidden > 1 ? 's' : ''} will appear here…</p>`;
+  const hidden = MISSIONS.filter(m => m.ch === chap && !visible(m));
+  const next = hidden.map(m => m.day).sort()[0];
+  if (!list.length && hidden.length) h += `<div class="card"><p><b>Nothing here yet.</b> New missions drop every morning. The next ones arrive on ${nice(next)}.</p></div>`;
+  else if (hidden.length) h += `<p class="mute">More missions drop here day by day. Next drop: ${nice(next)}.</p>`;
   $('#view').innerHTML = h;
   $('#view').onclick = e => {
     const c = e.target.closest('[data-c]'); if (c) { chap = c.dataset.c; renderMissions(); return; }
