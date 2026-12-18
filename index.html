@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Thai Quest</title>
+<meta name="theme-color" content="#1b1838">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header id="top"></header>
+<main id="view"><p class="boot">Loading Thai Quest…</p></main>
+<nav id="tabs">
+  <button data-tab="missions"><b>⚔</b>Missions</button>
+  <button data-tab="scores"><b>♛</b>Scores</button>
+  <button data-tab="shop"><b>◆</b>Shop</button>
+  <button data-tab="sync"><b>⇄</b>Sync</button>
+  <button data-tab="more"><b>☰</b>More</button>
+</nav>
+<dialog id="sheet"><div id="sheetBody"></div></dialog>
+<div id="toast" role="status"></div>
+<script src="vendor/qrcode.js"></script>
+<script src="vendor/jsQR.js"></script>
+<script src="data.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
