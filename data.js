@@ -53,7 +53,7 @@ const MISSIONS = [
   ['hi', 'cor', 'High Ground', 'C', 'solo', 'Reach the highest viewpoint you visit on the island (Windmill Viewpoint is the plan).', 'photo'],
   ['ic', 'cor', 'Ink Courage', 'B', 'solo', 'Eat a bite of black-ink squid, or another food that scares you a bit.', 'photo'],
   ['ss', 'cor', 'Sea Sunset', 'C', 'solo', 'Watch the sun go down into the sea.', 'photo'],
-  ['bb', 'cor', 'Block Builder', 'B', 'vote', 'Build a blocky sand creation in 20 minutes. Then everyone votes for the best one that is not their own.', 'photo'],
+  ['bb', 'cor', 'Sand Sculptor', 'B', 'vote', 'Build a sand sculpture in 20 minutes. Then everyone votes for the best one that is not their own.', 'photo'],
   ['tn', 'cor', 'Thai Count', 'C', 'solo', 'Count from 1 to 10 in Thai out loud, no help.', 'witness'],
   ['dw', 'cor', 'Deep Water Ninja', 'A', 'solo', 'Snorkel or swim 10 minutes non-stop in the sea, with an adult watching.', 'witness'],
   ['pd', 'cor', 'Photo of the Day', 'C', 'vote', 'Everyone shows their best photo of 26 Dec. Vote for the best one that is not your own.', 'photo'],
@@ -141,12 +141,12 @@ const SHOP = [
 ];
 
 const ORES = [
-  { name: 'Dirt', xp: 0, c: '#8b5a2b' },
-  { name: 'Stone', xp: 200, c: '#8e8e8e' },
-  { name: 'Iron', xp: 600, c: '#d8d0c8' },
-  { name: 'Gold', xp: 1100, c: '#f6c33b' },
-  { name: 'Diamond', xp: 1700, c: '#4fe3e0' },
-  { name: 'Netherite', xp: 2400, c: '#6e5a6e' },
+  { name: 'Rookie', xp: 0 },
+  { name: 'Scout', xp: 200 },
+  { name: 'Explorer', xp: 600 },
+  { name: 'Adventurer', xp: 1100 },
+  { name: 'Trailblazer', xp: 1700 },
+  { name: 'Legend', xp: 2400 },
 ];
 
 const PHRASES = [
